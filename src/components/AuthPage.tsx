@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
-import { apiRequest, setStoredToken } from '../lib/api.ts';
+import { loginUser, registerUser } from '../lib/localStore.ts';
 import type { PublicUser, SchoolAffiliation } from '../shared/types.ts';
 import {
   DetectiveCatSVG,
@@ -32,27 +32,19 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthenticated }) => {
     setLoading(true);
     try {
       if (mode === 'login') {
-        const res = await apiRequest<{ token: string; user: PublicUser }>('/api/auth/login', {
-          method: 'POST',
-          body: JSON.stringify({ email, password }),
-        });
-        setStoredToken(res.token);
-        onAuthenticated(res.user);
+        const loggedUser = await loginUser(email, password);
+        onAuthenticated(loggedUser);
       } else {
-        const res = await apiRequest<{ token: string; user: PublicUser }>('/api/auth/register', {
-          method: 'POST',
-          body: JSON.stringify({
-            fullName,
-            email,
-            password,
-            schoolAffiliation,
-            classOrUnit,
-            whatsappNumber,
-            allowWhatsApp,
-          }),
+        const newUser = await registerUser({
+          fullName,
+          email,
+          password,
+          schoolAffiliation,
+          classOrUnit,
+          whatsappNumber,
+          allowWhatsApp,
         });
-        setStoredToken(res.token);
-        onAuthenticated(res.user);
+        onAuthenticated(newUser);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Terjadi kesalahan. Coba lagi.');

@@ -11,7 +11,12 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import {
+  getReportDetail,
+  openOrCreateConversation,
+  submitAbuseReport,
+  updateReportStatus,
+} from '../lib/localStore.ts';
 import type {
   ItemReport,
   MatchCandidate,
@@ -52,39 +57,26 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   const [abuseSent, setAbuseSent] = useState(false);
 
   useEffect(() => {
-    let active = true;
     setLoading(true);
     setError('');
-    apiRequest<{ report: ItemReport; potentialMatches: MatchCandidate[] }>(
-      `/api/reports/${reportId}`
-    )
-      .then((res) => {
-        if (!active) return;
-        setReport(res.report);
-        setMatches(res.potentialMatches);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Gagal memuat detail laporan.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    try {
+      const res = getReportDetail(reportId);
+      setReport(res.report);
+      setMatches(res.potentialMatches);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat detail laporan.');
+    } finally {
+      setLoading(false);
+    }
   }, [reportId]);
 
-  const handleStartChat = async () => {
+  const handleStartChat = () => {
     if (!report) return;
     setChatLoading(true);
     setError('');
     try {
-      const res = await apiRequest<{ conversationId: string }>('/api/conversations', {
-        method: 'POST',
-        body: JSON.stringify({ reportId: report.id }),
-      });
-      onOpenChat(res.conversationId);
+      const convId = openOrCreateConversation(report.id);
+      onOpenChat(convId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuka percakapan.');
     } finally {
@@ -92,19 +84,13 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
     }
   };
 
-  const handleUpdateStatus = async (nextStatus: ReportStatus) => {
+  const handleUpdateStatus = (nextStatus: ReportStatus) => {
     if (!report) return;
     setStatusLoading(true);
     setError('');
     try {
-      const res = await apiRequest<{ report: ItemReport }>(
-        `/api/reports/${report.id}/status`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus }),
-        }
-      );
-      setReport(res.report);
+      const updated = updateReportStatus(report.id, nextStatus);
+      setReport(updated);
       onStatusChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui status.');
@@ -113,18 +99,15 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
     }
   };
 
-  const handleSubmitAbuse = async (e: React.FormEvent) => {
+  const handleSubmitAbuse = (e: React.FormEvent) => {
     e.preventDefault();
     if (!report) return;
     try {
-      await apiRequest('/api/abuse-reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          targetType: 'report',
-          targetId: report.id,
-          reason: abuseReason,
-          details: abuseDetails,
-        }),
+      submitAbuseReport({
+        targetType: 'report',
+        targetId: report.id,
+        reason: abuseReason,
+        details: abuseDetails,
       });
       setAbuseSent(true);
       setShowAbuseModal(false);

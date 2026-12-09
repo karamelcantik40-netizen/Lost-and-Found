@@ -20,7 +20,15 @@ import { ReportDetailView } from './components/ReportDetailView.tsx';
 import { ReportFormModal } from './components/ReportFormModal.tsx';
 import { LostFoundHeroTitle, ScrapbookBackdrop } from './components/ScrapbookArt.tsx';
 import { triggerBrowserNotification, useOnlineStatus } from './hooks/usePWAInstall.ts';
-import { apiRequest, getStoredToken, setStoredToken } from './lib/api.ts';
+import {
+  getSessionUser,
+  listNotifications,
+  listReports,
+  logoutUser,
+  markAllNotificationsRead,
+  markNotificationRead,
+  subscribeStoreChanges,
+} from './lib/localStore.ts';
 import type {
   AppNotification,
   ItemReport,
@@ -71,21 +79,16 @@ export default function App() {
 
   const isOnline = useOnlineStatus();
 
-  const loadReports = useCallback(async () => {
+  const loadReports = useCallback(() => {
     if (!user) return;
     setLoadingReports(true);
     try {
-      const params = new URLSearchParams();
-      if (typeFilter !== 'all') params.set('type', typeFilter);
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
-
-      const [allRes, mineRes] = await Promise.all([
-        apiRequest<{ reports: ItemReport[]; summary: ReportSummaryCounts }>(
-          `/api/reports?${params.toString()}`
-        ),
-        apiRequest<{ reports: ItemReport[] }>('/api/reports?mine=1'),
-      ]);
+      const allRes = listReports({
+        type: typeFilter,
+        status: statusFilter,
+        q: searchQuery,
+      });
+      const mineRes = listReports({ mineOnly: true });
       setReports(allRes.reports);
       setSummary(allRes.summary);
       setMyReports(mineRes.reports);
@@ -96,13 +99,10 @@ export default function App() {
     }
   }, [user, typeFilter, statusFilter, searchQuery]);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(() => {
     if (!user) return;
     try {
-      const res = await apiRequest<{
-        notifications: AppNotification[];
-        unreadCount: number;
-      }>('/api/notifications');
+      const res = listNotifications();
       setNotifications(res.notifications);
       setUnreadNotifCount(res.unreadCount);
     } catch {
@@ -110,74 +110,40 @@ export default function App() {
     }
   }, [user]);
 
-  // Verify existing token on boot
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token) {
-      setAuthChecking(false);
-      return;
-    }
-    apiRequest<{ user: PublicUser }>('/api/auth/me')
-      .then((res) => setUser(res.user))
-      .catch(() => setStoredToken(''))
-      .finally(() => setAuthChecking(false));
+    const existing = getSessionUser();
+    setUser(existing);
+    setAuthChecking(false);
   }, []);
 
   useEffect(() => {
     if (user) {
       loadReports();
-    }
-  }, [user, loadReports]);
-
-  useEffect(() => {
-    if (user) {
       loadNotifications();
     }
-  }, [user, loadNotifications]);
-
-  // Real-time Server-Sent Events subscription
-  useEffect(() => {
-    if (!user) return;
-    const token = getStoredToken();
-    if (!token) return;
-
-    const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
-
-    es.addEventListener('report_created', () => {
-      loadReports();
-    });
-    es.addEventListener('report_updated', () => {
-      loadReports();
-    });
-    es.addEventListener('report_deleted', () => {
-      loadReports();
-    });
-    es.addEventListener('message', () => {
-      setChatRefreshTick((t) => t + 1);
-    });
-    es.addEventListener('notification', (event) => {
-      try {
-        const notif = JSON.parse((event as MessageEvent).data) as AppNotification;
-        setNotifications((prev) => [notif, ...prev]);
-        setUnreadNotifCount((c) => c + 1);
-        triggerBrowserNotification(notif.title, notif.body);
-      } catch {
-        loadNotifications();
-      }
-    });
-
-    return () => {
-      es.close();
-    };
   }, [user, loadReports, loadNotifications]);
 
-  const handleLogout = async () => {
-    try {
-      await apiRequest('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore
-    }
-    setStoredToken('');
+  // Multi-tab real-time sync via BroadcastChannel & localStorage events
+  useEffect(() => {
+    if (!user) return;
+    return subscribeStoreChanges((detail) => {
+      const refreshedUser = getSessionUser();
+      if (!refreshedUser) {
+        setUser(null);
+        return;
+      }
+      setUser(refreshedUser);
+      loadReports();
+      loadNotifications();
+      setChatRefreshTick((t) => t + 1);
+      if (detail?.notification && detail.notification.userId === refreshedUser.id) {
+        triggerBrowserNotification(detail.notification.title, detail.notification.body);
+      }
+    });
+  }, [user, loadReports, loadNotifications]);
+
+  const handleLogout = () => {
+    logoutUser();
     setUser(null);
     setSelectedReportId(null);
     setSelectedConversationId(null);
@@ -187,20 +153,21 @@ export default function App() {
   const handleReportCreated = (report: ItemReport, matches: MatchCandidate[]) => {
     setReportModalType(null);
     loadReports();
+    loadNotifications();
     if (matches.length > 0) {
       setMatchBanner({ reportName: report.itemName, matches });
     }
   };
 
-  const handleMarkAllRead = async () => {
-    await apiRequest('/api/notifications/read-all', { method: 'PATCH' });
+  const handleMarkAllRead = () => {
+    markAllNotificationsRead();
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     setUnreadNotifCount(0);
   };
 
-  const handleSelectNotification = async (notif: AppNotification) => {
+  const handleSelectNotification = (notif: AppNotification) => {
     if (!notif.isRead) {
-      await apiRequest(`/api/notifications/${notif.id}/read`, { method: 'PATCH' });
+      markNotificationRead(notif.id);
       setNotifications((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
       );
@@ -303,7 +270,7 @@ export default function App() {
         <div className="mx-auto max-w-6xl px-4 pt-3">
           <div className="rounded-xl border-[1.5px] border-[#221D29] bg-[#FFF0B3] px-4 py-2 text-xs font-semibold text-[#664200] flex items-center gap-2">
             <WifiOff className="h-4 w-4 shrink-0" />
-            Koneksi internet terputus. Menampilkan data tersimpan sementara.
+            Mode offline aktif. Data tersimpan aman di perangkat Anda.
           </div>
         </div>
       )}

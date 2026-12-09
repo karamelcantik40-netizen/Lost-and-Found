@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Camera, MapPin, PackageSearch, Sparkles, X } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import { createReport } from '../lib/localStore.ts';
 import { compressImageFile } from '../lib/imageCompress.ts';
 import type { ItemReport, MatchCandidate, PublicUser, ReportType } from '../shared/types.ts';
 
@@ -39,24 +39,18 @@ export const ReportFormModal: React.FC<ReportFormModalProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSubmitting(true);
     try {
-      const res = await apiRequest<{
-        report: ItemReport;
-        potentialMatches: MatchCandidate[];
-      }>('/api/reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          type,
-          itemName,
-          description,
-          location,
-          photoDataUrl,
-          allowWhatsApp,
-        }),
+      const res = createReport({
+        type,
+        itemName,
+        description,
+        location,
+        photoDataUrl,
+        allowWhatsApp,
       });
       onCreated(res.report, res.potentialMatches);
     } catch (err) {

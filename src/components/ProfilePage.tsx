@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bell, Download, LogOut, Save, ShieldCheck, Smartphone } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import { updateProfile } from '../lib/localStore.ts';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 import type { PublicUser, SchoolAffiliation } from '../shared/types.ts';
 
@@ -22,10 +22,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUpdated, onLog
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  // Optional OSIS server key activation
-  const [osisKey, setOsisKey] = useState('');
-  const [osisMsg, setOsisMsg] = useState('');
-
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
@@ -34,23 +30,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUpdated, onLog
       : 'unsupported'
   );
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setMessage('');
     setError('');
     try {
-      const res = await apiRequest<{ user: PublicUser }>('/api/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          fullName,
-          schoolAffiliation,
-          classOrUnit,
-          whatsappNumber,
-          allowWhatsApp,
-        }),
+      const updated = updateProfile({
+        fullName,
+        schoolAffiliation,
+        classOrUnit,
+        whatsappNumber,
+        allowWhatsApp,
       });
-      onUpdated(res.user);
+      onUpdated(updated);
       setMessage('Profil berhasil diperbarui.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui profil.');
@@ -63,23 +56,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUpdated, onLog
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     const perm = await Notification.requestPermission();
     setNotifPermission(perm);
-  };
-
-  const handleVerifyOsisKey = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setOsisMsg('');
-    setError('');
-    try {
-      const res = await apiRequest<{ user: PublicUser }>('/api/auth/verify-osis-key', {
-        method: 'POST',
-        body: JSON.stringify({ code: osisKey }),
-      });
-      onUpdated(res.user);
-      setOsisKey('');
-      setOsisMsg('Hak akses Admin OSIS berhasil diaktifkan.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kode otorisasi tidak valid.');
-    }
   };
 
   return (
@@ -110,11 +86,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUpdated, onLog
       {message && (
         <div className="rounded-xl border-[1.5px] border-[#221D29] bg-[#CEF2D7] px-4 py-3 text-sm font-semibold text-[#14532D]">
           {message}
-        </div>
-      )}
-      {osisMsg && (
-        <div className="rounded-xl border-[1.5px] border-[#221D29] bg-[#CEF2D7] px-4 py-3 text-sm font-semibold text-[#14532D]">
-          {osisMsg}
         </div>
       )}
       {error && (
@@ -272,34 +243,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUpdated, onLog
         )}
       </section>
 
-      {/* Secure OSIS Admin Authorization Section (only for standard users) */}
       {user.role !== 'admin' && (
-        <section className="scrapbook-card-soft rounded-2xl p-5 sm:p-6 space-y-3">
+        <section className="scrapbook-card-soft rounded-2xl p-5 sm:p-6">
           <div className="flex items-start gap-2.5">
             <ShieldCheck className="h-5 w-5 text-[#221D29] shrink-0 mt-0.5" />
             <div>
-              <h2 className="text-base font-bold text-[#221D29]">Otorisasi Admin OSIS</h2>
+              <h2 className="text-base font-bold text-[#221D29]">Hak Akses Admin OSIS</h2>
               <p className="text-xs text-[#5A5266] mt-0.5">
-                Pengurus OSIS dapat ditetapkan langsung melalui Dashboard Admin OSIS oleh admin aktif, atau menggunakan kode otorisasi server jika tersedia.
+                Peran Admin OSIS tidak dapat dipilih sendiri oleh pengguna dan hanya ditetapkan melalui akun pengurus OSIS terverifikasi di menu Dashboard Admin OSIS.
               </p>
             </div>
           </div>
-          <form onSubmit={handleVerifyOsisKey} className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="password"
-              value={osisKey}
-              onChange={(e) => setOsisKey(e.target.value)}
-              placeholder="Masukkan kode otorisasi OSIS (opsional)"
-              className="flex-1 min-h-[42px] rounded-xl border-[1.5px] border-[#221D29] bg-[#FFFDF8] px-3 text-sm"
-            />
-            <button
-              type="submit"
-              disabled={!osisKey.trim()}
-              className="min-h-[42px] px-4 rounded-xl retro-btn-cream text-xs font-bold disabled:opacity-50"
-            >
-              Verifikasi
-            </button>
-          </form>
         </section>
       )}
 

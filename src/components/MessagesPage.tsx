@@ -10,7 +10,13 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import {
+  getConversationMessages,
+  listConversations,
+  sendMessage,
+  submitAbuseReport,
+  verifyOwnership,
+} from '../lib/localStore.ts';
 import { compressImageFile } from '../lib/imageCompress.ts';
 import type {
   ChatMessage,
@@ -72,12 +78,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(() => {
     try {
-      const res = await apiRequest<{ conversations: ConversationSummary[] }>(
-        '/api/conversations'
-      );
-      setConversations(res.conversations);
+      setConversations(listConversations());
     } catch {
       // handled gracefully
     } finally {
@@ -85,15 +88,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     }
   }, []);
 
-  const loadMessages = useCallback(async (convId: string) => {
+  const loadMessages = useCallback((convId: string) => {
     setLoadingThread(true);
     setError('');
     try {
-      const res = await apiRequest<{
-        conversation: ConversationSummary;
-        report: ItemReport | null;
-        messages: ChatMessage[];
-      }>(`/api/conversations/${convId}/messages`);
+      const res = getConversationMessages(convId);
       setActiveConv(res.conversation);
       setActiveReport(res.report);
       setMessages(res.messages);
@@ -122,19 +121,13 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const handleSendMessage = async (e: React.FormEvent) => {
+  const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConversationId || !text.trim()) return;
     setSending(true);
     setError('');
     try {
-      const res = await apiRequest<{ message: ChatMessage; conversation: ConversationSummary }>(
-        `/api/conversations/${selectedConversationId}/messages`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ text: text.trim(), kind: 'text' }),
-        }
-      );
+      const res = sendMessage(selectedConversationId, { text: text.trim(), kind: 'text' });
       setMessages((prev) => [...prev, res.message]);
       setText('');
       loadConversations();
@@ -145,23 +138,17 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     }
   };
 
-  const handleSendClaim = async (e: React.FormEvent) => {
+  const handleSendClaim = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConversationId || (!claimText.trim() && !claimPhoto)) return;
     setSending(true);
     setError('');
     try {
-      const res = await apiRequest<{ message: ChatMessage; conversation: ConversationSummary }>(
-        `/api/conversations/${selectedConversationId}/messages`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            text: claimText.trim() || 'Mengirim bukti kepemilikan barang.',
-            kind: 'verification_claim',
-            proofPhotoDataUrl: claimPhoto,
-          }),
-        }
-      );
+      const res = sendMessage(selectedConversationId, {
+        text: claimText.trim() || 'Mengirim bukti kepemilikan barang.',
+        kind: 'verification_claim',
+        proofPhotoDataUrl: claimPhoto,
+      });
       setMessages((prev) => [...prev, res.message]);
       setActiveConv((prev) =>
         prev ? { ...prev, verificationStatus: res.conversation.verificationStatus } : prev
@@ -177,20 +164,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     }
   };
 
-  const handleRequestVerification = async () => {
+  const handleRequestVerification = () => {
     if (!selectedConversationId) return;
     setSending(true);
     try {
-      const res = await apiRequest<{ message: ChatMessage }>(
-        `/api/conversations/${selectedConversationId}/messages`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            text: 'Mohon sebutkan ciri khusus barang atau kirim foto bukti kepemilikan sebelumnya agar saya dapat memastikan barang ini milik Anda.',
-            kind: 'verification_request',
-          }),
-        }
-      );
+      const res = sendMessage(selectedConversationId, {
+        text: 'Mohon sebutkan ciri khusus barang atau kirim foto bukti kepemilikan sebelumnya agar saya dapat memastikan barang ini milik Anda.',
+        kind: 'verification_request',
+      });
       setMessages((prev) => [...prev, res.message]);
       loadConversations();
     } catch (err) {
@@ -200,17 +181,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     }
   };
 
-  const handleVerifyDecision = async (decision: 'verified' | 'rejected') => {
+  const handleVerifyDecision = (decision: 'verified' | 'rejected') => {
     if (!selectedConversationId) return;
     setSending(true);
     try {
-      const res = await apiRequest<{ conversation: ConversationSummary; message: ChatMessage }>(
-        `/api/conversations/${selectedConversationId}/verify`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ decision }),
-        }
-      );
+      const res = verifyOwnership(selectedConversationId, decision);
       setActiveConv((prev) =>
         prev ? { ...prev, verificationStatus: res.conversation.verificationStatus } : prev
       );
@@ -234,18 +209,15 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     }
   };
 
-  const handleSubmitAbuse = async (e: React.FormEvent) => {
+  const handleSubmitAbuse = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConversationId) return;
     try {
-      await apiRequest('/api/abuse-reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          targetType: 'conversation',
-          targetId: selectedConversationId,
-          reason: abuseReason,
-          details: abuseDetails,
-        }),
+      submitAbuseReport({
+        targetType: 'conversation',
+        targetId: selectedConversationId,
+        reason: abuseReason,
+        details: abuseDetails,
       });
       setAbuseSuccess(
         'Laporan penyalahgunaan dikirim. Admin OSIS kini diizinkan memeriksa percakapan ini.'

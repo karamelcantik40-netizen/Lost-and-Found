@@ -9,7 +9,15 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api.ts';
+import {
+  adminInspectAbuseConversation,
+  adminUpdateAbuseStatus,
+  adminUpdateUser,
+  deleteReport,
+  editReport,
+  getAdminOverview,
+  updateReportStatus,
+} from '../lib/localStore.ts';
 import type {
   AbuseReport,
   ChatMessage,
@@ -49,15 +57,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [inspectedTicket, setInspectedTicket] = useState<AbuseReport | null>(null);
   const [inspectedMessages, setInspectedMessages] = useState<ChatMessage[]>([]);
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(() => {
     setLoading(true);
     setError('');
     try {
-      const res = await apiRequest<{
-        reports: ItemReport[];
-        users: PublicUser[];
-        abuseReports: AbuseReport[];
-      }>('/api/admin/overview');
+      const res = getAdminOverview();
       setReports(res.reports);
       setUsers(res.users);
       setAbuseReports(res.abuseReports);
@@ -80,93 +84,75 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setEditStatus(r.status);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
+  const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingReport) return;
     setError('');
     try {
-      await apiRequest(`/api/reports/${editingReport.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          itemName: editName,
-          description: editDesc,
-          location: editLocation,
-        }),
+      editReport(editingReport.id, {
+        itemName: editName,
+        description: editDesc,
+        location: editLocation,
       });
       if (editStatus !== editingReport.status) {
-        await apiRequest(`/api/reports/${editingReport.id}/status`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: editStatus }),
-        });
+        updateReportStatus(editingReport.id, editStatus);
       }
       setEditingReport(null);
-      await loadOverview();
+      loadOverview();
       onDataChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan perubahan laporan.');
     }
   };
 
-  const handleDeleteReport = async (reportId: string) => {
+  const handleDeleteReport = (reportId: string) => {
     setError('');
     try {
-      await apiRequest(`/api/reports/${reportId}`, { method: 'DELETE' });
-      await loadOverview();
+      deleteReport(reportId);
+      loadOverview();
       onDataChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghapus laporan.');
     }
   };
 
-  const handleToggleUserActive = async (target: PublicUser) => {
+  const handleToggleUserActive = (target: PublicUser) => {
     setError('');
     try {
-      await apiRequest(`/api/admin/users/${target.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isActive: !target.isActive }),
-      });
-      await loadOverview();
+      adminUpdateUser(target.id, { isActive: !target.isActive });
+      loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui status akun.');
     }
   };
 
-  const handleToggleUserAdmin = async (target: PublicUser) => {
+  const handleToggleUserAdmin = (target: PublicUser) => {
     setError('');
     try {
-      await apiRequest(`/api/admin/users/${target.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: target.role === 'admin' ? 'user' : 'admin' }),
-      });
-      await loadOverview();
+      adminUpdateUser(target.id, { role: target.role === 'admin' ? 'user' : 'admin' });
+      loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui peran pengguna.');
     }
   };
 
-  const handleInspectConversation = async (ticket: AbuseReport) => {
+  const handleInspectConversation = (ticket: AbuseReport) => {
     setError('');
     try {
-      const res = await apiRequest<{
-        ticket: AbuseReport;
-        messages: ChatMessage[];
-      }>(`/api/admin/abuse-reports/${ticket.id}/messages`);
+      const res = adminInspectAbuseConversation(ticket.id);
       setInspectedTicket(res.ticket);
       setInspectedMessages(res.messages);
-      await loadOverview();
+      loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuka percakapan bermasalah.');
     }
   };
 
-  const handleResolveAbuse = async (ticketId: string) => {
+  const handleResolveAbuse = (ticketId: string) => {
     setError('');
     try {
-      await apiRequest(`/api/admin/abuse-reports/${ticketId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'resolved' }),
-      });
-      await loadOverview();
+      adminUpdateAbuseStatus(ticketId, 'resolved');
+      loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyelesaikan tiket.');
     }
