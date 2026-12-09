@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Lost & Found SMAN 1 Tasikmalaya",
+  "short_name": "Lost&Found",
+  "description": "Aplikasi pelaporan barang hilang dan barang temuan warga SMAN 1 Tasikmalaya.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#7F9CFF",
+  "background_color": "#F6F2EA",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

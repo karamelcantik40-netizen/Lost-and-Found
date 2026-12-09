@@ -1,0 +1,6 @@
+{
+  "name": "Lost & Found — SMAN 1 Tasikmalaya",
+  "description": "Aplikasi pelaporan barang hilang dan barang temuan warga SMAN 1 Tasikmalaya dengan pencocokan cerdas, chat langsung, verifikasi kepemilikan, dan dashboard OSIS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
